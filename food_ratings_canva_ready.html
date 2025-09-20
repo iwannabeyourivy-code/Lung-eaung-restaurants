@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Food Taste Ratings</title>
+<style>
+  :root{font-family:system-ui,-apple-system,'Segoe UI',Roboto,'Noto Sans',sans-serif}
+  body{margin:0;padding:20px;background:#f7f7fa;color:#111}
+  .container{max-width:900px;margin:0 auto;background:#fff;padding:20px;border-radius:10px;box-shadow:0 6px 20px rgba(0,0,0,.06)}
+  h1{margin:0 0 12px;font-size:1.4rem}
+  .add-row{display:flex;gap:8px;margin-bottom:12px}
+  input[type="text"]{flex:1;padding:8px;border-radius:6px;border:1px solid #ddd}
+  button{padding:8px 12px;border-radius:6px;border:0;background:#2b6cb0;color:#fff;cursor:pointer}
+  .menu-list{display:grid;grid-template-columns:1fr;gap:12px}
+  .card{border:1px solid #eee;padding:12px;border-radius:8px;background:#fff}
+  .card h3{margin:0 0 8px;font-size:1.05rem;display:flex;justify-content:space-between;align-items:center}
+  .stars{display:inline-flex;gap:4px}
+  .star{font-size:20px;cursor:pointer;opacity:.45}
+  .star.active{color:#f6b042;opacity:1}
+  .meta{font-size:0.9rem;color:#555;margin-bottom:8px}
+  .reviews{margin-top:8px;border-top:1px dashed #eee;padding-top:8px}
+  .review{padding:8px 0;border-bottom:1px solid #fafafa}
+  .small{font-size:0.85rem;color:#666}
+  textarea{width:100%;min-height:56px;padding:8px;border-radius:6px;border:1px solid #eee}
+  .flex{display:flex;gap:8px;align-items:center}
+  @media(min-width:700px){ .menu-list{grid-template-columns:1fr 1fr} }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>ให้คะแนนรสชาติอาหาร 🍜</h1>
+
+  <div class="add-row">
+    <input id="newName" type="text" placeholder="พิมพ์ชื่อเมนู เช่น ต้มยำกุ้ง" />
+    <button id="addBtn">เพิ่มเมนู</button>
+  </div>
+
+  <div id="menuList" class="menu-list"></div>
+</div>
+
+<script>
+const STORAGE_KEY = 'food_ratings_v1';
+function uid(){ return Date.now().toString(36) + Math.random().toString(36).slice(2,7) }
+
+function loadData(){
+  try{
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if(!raw) return {menus:{}};
+    return JSON.parse(raw);
+  }catch(e){
+    console.error(e);
+    return {menus:{}};
+  }
+}
+function saveData(data){ localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); }
+
+let data = loadData();
+
+if(Object.keys(data.menus).length===0){
+  const sample1 = { id: uid(), name: "ต้มยำกุ้ง", reviews: [{score:5,text:"จัดจ้านมาก",ts:Date.now()}] };
+  const sample2 = { id: uid(), name: "ผัดกะเพรา", reviews: [{score:4,text:"รสใช้ได้",ts:Date.now()}] };
+  data.menus[sample1.id]=sample1; data.menus[sample2.id]=sample2; saveData(data);
+}
+
+function calcAvg(menu){
+  if(!menu.reviews || menu.reviews.length===0) return 0;
+  return menu.reviews.reduce((s,r)=>s+r.score,0)/menu.reviews.length;
+}
+
+function render(){
+  const wrap = document.getElementById('menuList');
+  wrap.innerHTML='';
+  const menus = Object.values(data.menus).sort((a,b)=>b.reviews.length - a.reviews.length);
+  menus.forEach(menu=>{
+    menu.avg = calcAvg(menu);
+    const card = document.createElement('div');
+    card.className='card';
+    card.innerHTML = `
+      <h3>
+        <span>${escapeHtml(menu.name)}</span>
+        <span class="small">${menu.reviews.length} รีวิว • ค่าเฉลี่ย: ${menu.avg?menu.avg.toFixed(2):'-'}</span>
+      </h3>
+      <div class="meta">
+        <div class="flex">
+          <div class="stars" data-id="${menu.id}" role="radiogroup" aria-label="ให้คะแนน ${escapeHtml(menu.name)}"></div>
+          <button data-action="clear" data-id="${menu.id}" style="margin-left:auto;background:#e53e3e;color:#fff;padding:6px 8px;border-radius:6px;border:0">ลบเมนู</button>
+        </div>
+      </div>
+      <div style="margin-bottom:8px">
+        <textarea placeholder="คอมเมนต์ (ไม่จำเป็น)" data-id="${menu.id}" class="comment"></textarea>
+      </div>
+      <div class="flex">
+        <button data-action="submit" data-id="${menu.id}">ส่งคะแนน</button>
+        <div style="margin-left:auto" class="small">ล่าสุด: ${menu.reviews.length?new Date(menu.reviews[menu.reviews.length-1].ts).toLocaleString():'ยังไม่มี'}</div>
+      </div>
+      <div class="reviews">
+        ${menu.reviews.slice().reverse().map(r=>`<div class="review"><strong>${'★'.repeat(r.score)}${'☆'.repeat(5-r.score)}</strong> <span class="small"> - ${new Date(r.ts).toLocaleString()}</span><div>${escapeHtml(r.text||'')}</div></div>`).join('')}
+      </div>
+    `;
+    wrap.appendChild(card);
+
+    const starsWrap = card.querySelector('.stars');
+    for(let i=1;i<=5;i++){
+      const s = document.createElement('span');
+      s.className='star';
+      s.innerHTML = '☆';
+      s.dataset.value = i;
+      s.tabIndex = 0;
+      s.setAttribute('role','radio');
+      s.setAttribute('aria-checked','false');
+      s.addEventListener('click', ()=> highlightStars(starsWrap, i));
+      s.addEventListener('keydown', (e)=>{ if(e.key==='Enter' || e.key===' ') highlightStars(starsWrap,i) });
+      starsWrap.appendChild(s);
+    }
+  });
+}
+
+function highlightStars(starsWrap, value){
+  const stars = starsWrap.querySelectorAll('.star');
+  stars.forEach(s=>{
+    const v = Number(s.dataset.value);
+    if(v<=value){ s.classList.add('active'); s.textContent='★'; s.setAttribute('aria-checked','true'); }
+    else { s.classList.remove('active'); s.textContent='☆'; s.setAttribute('aria-checked','false'); }
+  });
+  starsWrap.dataset.selected = value;
+}
+
+function escapeHtml(s){
+  if(!s) return '';
+  return s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+}
+
+document.getElementById('addBtn').addEventListener('click', ()=>{
+  const name = document.getElementById('newName').value.trim();
+  if(!name) return alert('กรุณาใส่ชื่อเมนู');
+  const id = uid();
+  data.menus[id] = {id, name, reviews:[]};
+  saveData(data); document.getElementById('newName').value=''; render();
+});
+
+document.body.addEventListener('click', (ev)=>{
+  const action = ev.target.dataset.action;
+  if(!action) return;
+  if(action==='submit'){
+    const id = ev.target.dataset.id;
+    const card = ev.target.closest('.card');
+    const starsWrap = card.querySelector('.stars');
+    const selected = Number(starsWrap.dataset.selected) || 0;
+    if(!selected) return alert('กรุณาเลือกคะแนน (1-5 ดาว)');
+    const comment = card.querySelector('.comment').value.trim();
+    data.menus[id].reviews.push({ score: selected, text: comment, ts: Date.now() });
+    saveData(data); render();
+  } else if(action==='clear'){
+    const id = ev.target.dataset.id;
+    if(!confirm('ลบเมนูนี้จริงหรือไม่?')) return;
+    delete data.menus[id];
+    saveData(data); render();
+  }
+});
+
+document.body.addEventListener('click', (ev)=>{
+  if(ev.target.classList.contains('star')){
+    const wrap = ev.target.parentElement;
+    highlightStars(wrap, Number(ev.target.dataset.value));
+  }
+});
+
+render();
+</script>
+</body>
+</html>
